@@ -1,0 +1,54 @@
+# Pomors
+
+![Rust 2021](https://img.shields.io/badge/Rust-2021-orange)
+![ISC License](https://img.shields.io/badge/license-ISC-blue)
+
+Pomors is a terminal Pomodoro timer for macOS, Linux, and Windows. It shows a live progress bar, accepts pause and resume keys, sounds three terminal bells after each session, and records completed sessions for daily and monthly summaries.
+
+## Install
+
+Install [Rust and Cargo](https://rustup.rs/), then from this repository:
+
+```sh
+cargo install --path .
+```
+
+On macOS or Linux, you can also run `./install.sh`. Use `./uninstall.sh` to remove the installed binary. On Windows, use `cargo install --path .` in PowerShell or CMD. The executable is installed in Cargo's `bin` directory, which must be on your `PATH`.
+
+For local development, replace `pomors` in the examples below with `cargo run --`.
+
+## Use
+
+```sh
+pomors                      # One 25-minute work session and one 5-minute break
+pomors -w 45 -b 10          # Custom durations in minutes
+pomors -c 4                # Four work/break cycles
+pomors start -w 20 -b 5    # Explicit start command
+pomors stats               # Completed sessions, by day and month
+pomors --help
+```
+
+During a timer, press **Space** or **p** to pause or resume, **r** to resume, and **q**, **Esc**, or **Ctrl+C** to quit. An incomplete session is not logged. The timer requires an interactive terminal. Terminal bells may be muted by your terminal settings.
+
+## Configuration and data
+
+| Option | Default | Meaning |
+| --- | ---: | --- |
+| `-w`, `--work` | 25 | Work minutes per cycle; positive integer |
+| `-b`, `--break` | 5 | Break minutes per cycle; positive integer |
+| `-c`, `--cycles` | 1 | Number of work/break cycles; positive integer |
+
+There is no configuration file. Completed sessions are appended as JSON Lines to `pomors/sessions.jsonl` under the OS user configuration directory resolved by the [`dirs`](https://crates.io/crates/dirs) crate (for example, `~/.config/pomors/` on many Linux systems and `%APPDATA%\pomors\` on Windows). Each record contains an RFC 3339 timestamp with offset, a `Work` or `Break` type, and duration in minutes. `pomors stats` groups records by the local date stored in each timestamp.
+
+## Development
+
+```sh
+cargo check
+cargo clippy -- -D warnings
+cargo fmt -- --check
+cargo test
+```
+
+## License
+
+ISC. See [LICENSE](LICENSE).
