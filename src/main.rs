@@ -30,7 +30,11 @@ enum Command {
     /// Run work and break sessions (the default)
     Start,
     /// Show daily and monthly session totals
-    Stats,
+    Stats {
+        /// Show a monthly bar graph of completed work and break minutes
+        #[arg(long)]
+        graph: bool,
+    },
 }
 
 struct RawModeGuard;
@@ -61,8 +65,8 @@ impl Drop for RawModeGuard {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let path = storage::default_log_path()?;
-    if matches!(cli.command, Some(Command::Stats)) {
-        print_stats(&path)?;
+    if let Some(Command::Stats { graph }) = cli.command {
+        print_stats(&path, graph)?;
         return Ok(());
     }
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
@@ -177,9 +181,20 @@ fn beep_three_times() -> Result<()> {
     Ok(())
 }
 
-fn print_stats(path: &std::path::Path) -> Result<()> {
+fn print_stats(path: &std::path::Path, graph: bool) -> Result<()> {
     let records = storage::load(path)?;
     let analytics = Analytics::from_records(&records);
+    if graph {
+        let width = if io::stdout().is_terminal() {
+            terminal::size()
+                .map(|(columns, _)| usize::from(columns).saturating_sub(44))
+                .unwrap_or(40)
+        } else {
+            40
+        };
+        analytics.write_monthly_graph(&mut io::stdout().lock(), width)?;
+        return Ok(());
+    }
     println!("Total: {} sessions, {} minutes (work: {} sessions / {} minutes; break: {} sessions / {} minutes)",
         analytics.total.total_sessions(), analytics.total.total_minutes(),
         analytics.total.work_sessions, analytics.total.work_minutes,
@@ -209,4 +224,19 @@ fn print_summary(label: &str, summary: &Summary) {
         summary.break_sessions,
         summary.break_minutes
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stats_graph_is_opt_in() -> Result<()> {
+        let cli = Cli::try_parse_from(["pomors", "stats"])?;
+        assert!(matches!(cli.command, Some(Command::Stats { graph: false })));
+        let cli = Cli::try_parse_from(["pomors", "stats", "--graph"])?;
+        assert!(matches!(cli.command, Some(Command::Stats { graph: true })));
+        assert!(Cli::try_parse_from(["pomors", "start", "--graph"]).is_err());
+        Ok(())
+    }
 }

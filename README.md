@@ -25,10 +25,21 @@ pomors -w 45 -b 10          # Custom durations in minutes
 pomors -c 4                # Four work/break cycles
 pomors start -w 20 -b 5    # Explicit start command
 pomors stats               # Completed sessions, by day and month
+pomors stats --graph       # Monthly bar graph of completed minutes
 pomors --help
 ```
 
 During a timer, press **Space** or **p** to pause or resume, **r** to resume, and **q**, **Esc**, or **Ctrl+C** to quit. An incomplete session is not logged. The timer requires an interactive terminal. Terminal bells may be muted by your terminal settings.
+
+Use `pomors stats --graph` to compare recorded months by total work and break minutes. Bars share a scale, and each row includes the exact minutes and session count. Months without logs are omitted. The graph uses plain ASCII and also works when redirected to a file.
+
+```text
+Monthly logs (work + break minutes)
+Bars share a scale; longest bar = 120 min.
+
+2026-09 |####################                    | 60 min / 4 sessions
+2026-10 |########################################| 120 min / 8 sessions
+```
 
 ## Configuration and data
 
