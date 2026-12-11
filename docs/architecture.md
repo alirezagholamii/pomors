@@ -1,12 +1,12 @@
 # Pomors architecture
 
-Pomors is a Rust CLI with two entry points. The default command and `pomors start` run work and break sessions in an interactive terminal. `pomors stats` reads the completed-session log and writes summaries to standard output.
+Pomors is a Rust CLI. The default command and `pomors start` run work and break sessions in an interactive terminal. `pomors mind` runs a one-minute mindfulness session without accessing the session log. `pomors stats` reads the log and writes summaries to standard output.
 
 ## Modules
 
 | Module | Responsibility |
 | --- | --- |
-| [`src/main.rs`](../src/main.rs) | Parses arguments with `clap`, runs work/break cycles, handles terminal input and rendering with `crossterm`, sounds completion bells, and selects the stats view. |
+| [`src/main.rs`](../src/main.rs) | Parses arguments with `clap`, runs work/break cycles and mindfulness sessions, handles terminal input and rendering with `crossterm`, sounds completion bells, and selects the stats view. |
 | [`src/lib.rs`](../src/lib.rs) | Exposes the library modules and defines the shared `SessionKind` enum (`Work` or `Break`). |
 | [`src/timer.rs`](../src/timer.rs) | Tracks the timer state and calculates elapsed time, remaining time, and progress from caller-supplied time. |
 | [`src/storage.rs`](../src/storage.rs) | Resolves the log path, defines `SessionRecord`, and reads and appends JSON Lines records. |
@@ -15,9 +15,12 @@ Pomors is a Rust CLI with two entry points. The default command and `pomors star
 ```mermaid
 flowchart LR
     CLI[CLI] --> Start[Default command or start]
+    CLI --> Mind[mind]
     CLI --> Stats[stats]
     Start --> Timer[Interactive session loop]
-    Timer -->|Completed| Completion[Ring three bells and append record]
+    Mind --> Timer
+    Timer -->|Work or break completed| Completion[Ring three bells and append record]
+    Timer -->|Mindfulness completed| Chime[Ring one terminal bell]
     Timer -->|Quit| Exit[Exit without a record for that session]
     Completion --> Log[(sessions.jsonl)]
     Stats --> Load[Load log]
@@ -30,9 +33,9 @@ flowchart LR
 
 The CLI accepts positive integer values for work minutes, break minutes, and cycle count. Each cycle runs `Work` followed by `Break`. Each session creates a fresh `Timer` and supplies elapsed time from a monotonic `Instant`. The timer starts in `Running`, freezes accrued time in `Paused`, and resumes from that accrued time. It enters `Complete` when active elapsed time reaches the configured duration. The timer state machine can be tested with explicit `Duration` values.
 
-The CLI uses raw mode to receive keystrokes without Enter. It renders the session kind, cycle, progress bar, remaining time, and pause status, then polls for keyboard events with a 100 ms timeout. Space and `p` toggle pause, `r` resumes, and `q`, Esc, or Ctrl+C exits the run. A guard restores the cursor and disables raw mode as the session loop exits, including when an error propagates.
+The CLI uses raw mode to receive keystrokes without Enter. It renders the session label, progress bar, remaining time, and pause status, then polls for keyboard events with a 100 ms timeout. Work and break labels include the cycle number. Space and `p` toggle pause, `r` resumes, and `q`, Esc, or Ctrl+C exits the run. A guard restores the cursor and disables raw mode as the session loop exits, including when an error propagates.
 
-After the session loop returns successfully with a completed timer, the CLI sends three terminal bell characters (`\x07`), captures a local timestamp with a fixed offset, and appends the record. It reports success after the append succeeds. The terminal controls whether the bell is audible. Quitting mid-session preserves records already written for earlier sessions.
+After a work or break timer completes, the CLI sends three evenly spaced terminal bell characters (`\x07`), captures a local timestamp with a fixed offset, and appends the record. It reports success after the append succeeds. Mindfulness uses the same timer loop with a fixed 60-second duration and rings one terminal bell at completion. The terminal controls whether the bells are audible. Quitting mid-session preserves records already written for earlier sessions.
 
 ## Session storage
 

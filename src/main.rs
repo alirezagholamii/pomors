@@ -29,6 +29,8 @@ struct Cli {
 enum Command {
     /// Run work and break sessions (the default)
     Start,
+    /// Run a one-minute mindfulness session without logging it
+    Mind,
     /// Show daily and monthly session totals
     Stats {
         /// Show a monthly bar graph of completed work and break minutes
@@ -64,24 +66,35 @@ impl Drop for RawModeGuard {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let path = storage::default_log_path()?;
     if let Some(Command::Stats { graph }) = cli.command {
-        print_stats(&path, graph)?;
-        return Ok(());
+        return print_stats(&storage::default_log_path()?, graph);
     }
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         anyhow::bail!("an interactive terminal is required to run the timer");
     }
+    if let Some(Command::Mind) = cli.command {
+        if run_session("Mindfulness", Duration::from_secs(60))? {
+            ring_bell(&mut io::stdout())?;
+            println!("Mindfulness session complete.");
+        } else {
+            println!("Mindfulness session stopped.");
+        }
+        return Ok(());
+    }
+
+    let path = storage::default_log_path()?;
     for cycle in 1..=cli.cycles {
         for (kind, minutes) in [
             (SessionKind::Work, cli.work_minutes),
             (SessionKind::Break, cli.break_minutes),
         ] {
-            if !run_session(kind, minutes, cycle, cli.cycles)? {
+            let label = format!("{kind} {cycle}/{}", cli.cycles);
+            let duration = Duration::from_secs(u64::from(minutes) * 60);
+            if !run_session(&label, duration)? {
                 println!("Stopped. Incomplete session was not logged.");
                 return Ok(());
             }
-            beep_three_times()?;
+            ring_three_bells()?;
             storage::append(
                 &path,
                 &SessionRecord {
@@ -96,17 +109,16 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn run_session(kind: SessionKind, minutes: u32, cycle: u32, total_cycles: u32) -> Result<bool> {
+fn run_session(label: &str, duration: Duration) -> Result<bool> {
     println!("Space/p: pause or resume; r: resume; q/Esc/Ctrl+C: quit");
     let origin = Instant::now();
-    let duration = Duration::from_secs(u64::from(minutes) * 60);
     let mut timer = Timer::new(duration, Duration::ZERO);
     let _guard = RawModeGuard::enter()?;
     let mut stdout = io::stdout();
     loop {
         let now = origin.elapsed();
         timer.tick(now);
-        render(&mut stdout, kind, cycle, total_cycles, &timer, now)?;
+        render(&mut stdout, label, &timer, now)?;
         if timer.state() == TimerState::Complete {
             writeln!(stdout)?;
             return Ok(true);
@@ -141,14 +153,7 @@ fn run_session(kind: SessionKind, minutes: u32, cycle: u32, total_cycles: u32) -
     }
 }
 
-fn render(
-    out: &mut impl Write,
-    kind: SessionKind,
-    cycle: u32,
-    total_cycles: u32,
-    timer: &Timer,
-    now: Duration,
-) -> Result<()> {
+fn render(out: &mut impl Write, label: &str, timer: &Timer, now: Duration) -> Result<()> {
     let remaining = timer
         .remaining(now)
         .as_secs()
@@ -163,7 +168,7 @@ fn render(
     queue!(out, MoveToColumn(0), Clear(ClearType::CurrentLine))?;
     write!(
         out,
-        "{kind} {cycle}/{total_cycles} [{bar}] {:02}:{:02}{status}",
+        "{label} [{bar}] {:02}:{:02}{status}",
         remaining / 60,
         remaining % 60
     )?;
@@ -171,14 +176,18 @@ fn render(
     Ok(())
 }
 
-fn beep_three_times() -> Result<()> {
+fn ring_three_bells() -> Result<()> {
     let mut stdout = io::stdout();
     for _ in 0..3 {
-        write!(stdout, "\x07")?;
-        stdout.flush()?;
+        ring_bell(&mut stdout)?;
         std::thread::sleep(Duration::from_millis(150));
     }
     Ok(())
+}
+
+fn ring_bell(out: &mut impl Write) -> io::Result<()> {
+    write!(out, "\x07")?;
+    out.flush()
 }
 
 fn print_stats(path: &std::path::Path, graph: bool) -> Result<()> {
@@ -229,6 +238,13 @@ fn print_summary(label: &str, summary: &Summary) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mind_selects_mindfulness_command() -> Result<()> {
+        let cli = Cli::try_parse_from(["pomors", "mind"])?;
+        assert!(matches!(cli.command, Some(Command::Mind)));
+        Ok(())
+    }
 
     #[test]
     fn stats_graph_is_opt_in() -> Result<()> {
