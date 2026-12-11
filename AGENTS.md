@@ -1,77 +1,36 @@
-# AGENTS.md — Developer & AI Instructions for Pomors
+# AGENTS.md
 
-This document defines the architecture, project requirements, code style, safety rules, and workflows for **Pomors**—a cross-platform CLI Pomodoro timer written in Rust.
+Pomors is a lightweight Pomodoro timer for macOS, Linux, and Windows. It uses Rust 2021 and the ISC license. See [README.md](README.md) for installation and usage and [docs/architecture.md](docs/architecture.md) for module responsibilities, runtime behavior, and the session log format.
 
----
+## Behavior to preserve
 
-## 1. Project Overview
+- `pomors` and `pomors start` run one work session followed by one break by default. `-w` (`--work`), `-b` (`--break`), and `-c` (`--cycles`) accept positive integers and default to 25 minutes, 5 minutes, and one cycle.
+- The timer requires interactive input and output. Show progress and remaining time. Space and `p` toggle pause, `r` resumes, and `q`, Esc, or Ctrl+C quits. Paused time does not count toward the session.
+- Emit three terminal bells at completion and log each completed session. Quitting discards the active incomplete session and preserves previously completed sessions.
+- Store history as JSON Lines at `pomors/sessions.jsonl` under the OS user configuration directory from `dirs::config_dir()`. Preserve compatibility with existing records when changing storage.
+- `pomors stats` shows overall, daily, and monthly counts and minutes with a work/break breakdown. Group records by the local calendar date in their stored timestamps. `pomors stats --graph` shows monthly totals as a plain ASCII bar chart and supports redirected output.
+- Keep the Bash installer and uninstaller usable on macOS and Linux. Windows users can install through Cargo. Preserve session history on uninstall.
 
-* **Name:** `Pomors`
-* **Language:** Rust (2021 edition or later)
-* **Platforms:** macOS, Linux, Windows (PowerShell/CMD/WSL)
-* **License:** ISC
-* **Goal:** A reliable, maintainable, lightweight terminal-based Pomodoro timer with session logging, audio alerts, and interactive controls.
+## Implementation guidelines
 
----
+- Keep CLI parsing, terminal I/O, and orchestration in `src/main.rs`. Use `clap` derive for arguments and `crossterm` for terminal handling.
+- Keep timer state transitions in `src/timer.rs`. Pass monotonic elapsed time into the state machine so it can be tested deterministically. Restore raw mode and cursor state on normal exits and handled errors.
+- Keep session file I/O and serialization in `src/storage.rs` and aggregation in `src/analytics.rs`. Use `SessionKind` from `src/lib.rs` across modules.
+- Validate file operations and propagate errors with enough context to diagnose them. Use `thiserror` for library error types and `anyhow` for CLI error propagation. Use `unwrap()` or `expect()` in production only when the invariant is evident from the surrounding code.
+- Resolve user paths with `dirs` and join components with `Path` or `PathBuf`. Check platform-specific effects when changing paths, terminal behavior, or installation. Retain the terminal bell as the portable fallback if adding native audio.
+- Keep changes within the requested scope. Update the README when user-facing behavior changes and the architecture guide when module boundaries, control flow, or data formats change. Use semantic versioning for `Cargo.toml`.
 
-## 2. Core Functional Requirements
+## Verification
 
-1. **Timer Engine:**
-   * Default work session: **25 minutes**.
-   * Default break session: **5 minutes**.
-   * Configurable via CLI flags (e.g., `-w 25`, `-b 5`).
-   * Interactive pause/resume controls (e.g., Spacebar or `p`/`r`).
-   * Terminal Progress Bar indicating elapsed vs. remaining time.
-   * Audio feedback: Produce **3 beeps** at session completion (using cross-platform terminal bell `\x07` or native audio where available).
+Cover changes to timer transitions, storage parsing, and analytics with focused tests. Use explicit time inputs for timer tests and temporary files for storage tests. Add integration or property tests when they cover behavior missed by unit tests.
 
-2. **Session Logging & Analytics:**
-   * Store completed sessions in a user data directory (OS-compliant path via `dirs` crate: `~/.config/pomors/` or `%APPDATA%\pomors\`).
-   * Log schema: ISO-8601 Timestamp, Type (Work/Break), Duration (minutes).
-   * Analytics view: Show total sessions and time spent grouped by **daily** and **monthly** summaries.
+Run these checks for Rust changes.
 
-3. **Installer & Scripts:**
-   * `install.sh` / `uninstall.sh`: Cross-platform Bash installer script supporting macOS and Linux environments.
+```sh
+cargo check
+cargo clippy -- -D warnings
+cargo fmt -- --check
+cargo test
+```
 
-4. **Documentation & Metadata:**
-   * Semantic Versioning (`0.1.0` starting point in `Cargo.toml`).
-   * `README.md` with badges, installation guide, usage examples, and configuration reference.
-   * `LICENSE` file containing the **ISC License**.
-
----
-
-## 3. Rust Code Quality & Architecture Rules
-
-* **Idiomatic Rust:** Follow standard Rust API guidelines. Enforce strict type safety and clear domain boundaries.
-* **Error Handling:** Use `thiserror` for library error types or `anyhow` for CLI app entry point error propagation. Never call `unwrap()` or `expect()` in production code paths unless proven invariant by local code structure.
-* **CLI Architecture:**
-  * Use `clap` (v4+) with derive macros for argument parsing.
-  * Use `crossterm` / `indicatif` or `ratatui` for terminal UI, keyboard event handling, and progress visualization.
-* **Cross-Platform Storage:** Never hardcode file paths like `/home/` or `/Users/`. Always use cross-platform path resolution via standard libraries or standard crates (`dirs`).
-* **Audio Strategy:** Standard terminal bell (`\x07`) as a lightweight fallback; optional native beep handling. Avoid heavy C-bindings audio drivers if they break cross-compilation.
-
----
-
-## 4. Testing & Verification Requirements
-
-* **Unit Testing:** Write modular tests for timer logic, session storage parsing, and analytics calculations.
-* **Property/Integration Tests:** Mock time inputs where needed to ensure timer state machines handle start/pause/resume transitions predictably.
-* **Check Commands:** All generated code must pass:
-  * `cargo check`
-  * `cargo clippy -- -D warnings`
-  * `cargo fmt -- --check`
-  * `cargo test`
-
----
-
-## 5. Instructions for AI Coding Agents
-
-1. **Incremental Execution:** Build features modularly:
-   * **Step 1:** Cargo project setup, CLI argument parser (`clap`), ISC license.
-   * **Step 2:** Core timer loop state machine with pause/resume and unit tests.
-   * **Step 3:** Terminal UI rendering (progress bar + keyboard event listener).
-   * **Step 4:** Session persistence & daily/monthly analytics viewer.
-   * **Step 5:** Beep notifications + cross-platform installer scripts (`install.sh`).
-   * **Step 6:** Complete `README.md`.
-2. **Do Not Overwrite Unrelated Code:** Work strictly within the requested module boundaries.
-3. **Always Check Portability:** Verify that terminal inputs and path resolutions work seamlessly across Linux, macOS, and Windows.
-4. **Safety First:** Validate all file IO operations when creating or reading log files.
+When changing terminal interaction, paths, or install scripts, verify affected platform behavior and report platforms you could not exercise.
